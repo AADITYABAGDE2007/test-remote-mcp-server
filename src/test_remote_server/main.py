@@ -1,45 +1,81 @@
-import json
-import random
 from fastmcp import FastMCP
+import os, sqlite3; from contextlib import closing
+from datetime import date as Date
 
-mcp = FastMCP(name="Simple Calculator Server")
+DB_PATH = os.path.join(os.path.dirname(__file__), "expenses.db")
+CATEGORIES_PATH = os.path.join(os.path.dirname(__file__), "categories.json")
 
+mcp = FastMCP("ExpenseTracker")
 
-# Tool 1: Addition
+def init_db():
+    with closing(sqlite3.connect(DB_PATH)) as c, c:
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS expenses(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL,
+                amount REAL NOT NULL,
+                category TEXT NOT NULL,
+                subcategory TEXT DEFAULT '',
+                note TEXT DEFAULT ''
+            )
+        """)
+
+init_db()
+
 @mcp.tool()
-def add(a: int, b: int) -> int:
-    """Add two numbers and return their sum."""
-    return a + b
+def add_expense(date: str, amount: float, category: str, subcategory: str = "", note: str = ""):
+    '''Add a new expense entry to the database.'''
+    assert amount > 0, "amount 0 se bada hona chahiye"
+    with closing(sqlite3.connect(DB_PATH)) as c, c:
+        cur = c.execute(
+            "INSERT INTO expenses(date, amount, category, subcategory, note) VALUES (?,?,?,?,?)",
+            (Date.fromisoformat(date).isoformat(), amount, category.strip().lower(), subcategory, note)
+        )
+        return {"status": "ok", "id": cur.lastrowid}
+    
+@mcp.tool()
+def list_expenses(start_date: str, end_date: str):
+    '''List expense entries within an inclusive date range.'''
+    with closing(sqlite3.connect(DB_PATH)) as c, c:
+        cur = c.execute(
+            """
+            SELECT id, date, amount, category, subcategory, note
+            FROM expenses
+            WHERE date BETWEEN ? AND ?
+            ORDER BY id ASC
+            """,
+            (start_date, end_date)
+        )
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
 
+@mcp.tool()
+def summarize(start_date: str, end_date: str, category: str | None = None):
+    '''Summarize expenses by category within an inclusive date range.'''
+    with closing(sqlite3.connect(DB_PATH)) as c, c:
+        query = (
+            """
+            SELECT lower(category) AS category, SUM(amount) AS total_amount
+            FROM expenses
+            WHERE date BETWEEN ? AND ?
+            """
+        )
+        params = [start_date, end_date]
 
-# Tool: Generate a random number
-@mcp.tool
-def random_number(min_val: int = 1, max_val: int = 100) -> int:
-    """Generate a random number within a range.
+        if category:
+            query += " AND lower(category) = ?"
+            params.append(category.strip().lower())
 
-    Args:
-        min_val: Minimum value (default: 1)
-        max_val: Maximum value (default: 100)
+        query += " GROUP BY lower(category) ORDER BY category ASC"
 
-    Returns:
-        A random integer between min_val and max_val
-    """
-    return random.randint(min_val, max_val)
+        cur = c.execute(query, params)
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
 
-
-
-# Resource: Server Information
-@mcp.resource("info://server")
-def server_info() -> str:
-    """Get information about this server."""
-    info = {
-        "name": "Simple Calculator Server",
-        "version": "1.0.0",
-        "description": "A basic MCP server with math tools",
-        "tools": ["add", "random_number"],
-        "author": "Your Name"
-    }
-    return json.dumps(info, indent=2)
+@mcp.resource("expense://categories", mime_type="application/json")
+def categories():
+    with open(CATEGORIES_PATH, "r", encoding="utf-8") as f:
+        return f.read()
 
 
 # Start the server
