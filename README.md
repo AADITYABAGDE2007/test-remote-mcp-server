@@ -1,0 +1,1 @@
+[![M8ven Score](https://m8ven.ai/badge/mcp/aadityabagde2007-test-remote-mcp-server-qnptpq?v=69733112b075861dccf0528db814adb2)](https://m8ven.ai/mcp/aadityabagde2007-test-remote-mcp-server-qnptpq?s=readme)
